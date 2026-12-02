@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Acorn Dash — a fox, sixty seconds, falling acorns</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #1d2b1f; height: 100%; }
+  body { display: flex; align-items: center; justify-content: center; font-family: system-ui, sans-serif; }
+  #wrap { position: relative; width: min(96vw, 960px); }
+  canvas { display: block; width: 100%; border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.5); background: #87b5d6; }
+  #hint { color: #cfe3c8; text-align: center; margin-top: 10px; font-size: 14px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="960" height="540"></canvas>
+  <div id="hint">Move the fox with &larr; &rarr; or your mouse / finger &mdash; catch acorns, +10 each, 60 seconds. Press R to play again.</div>
+</div>
+<script>
+'use strict';
+const cv = document.getElementById('game');
+const ctx = cv.getContext('2d');
+const W = 960, H = 540, GROUND = 470;
+const PROMPT = 'a fox catching falling acorns, 60 seconds, +10 a catch, one HTML file';
+
+const state = {
+  foxX: W / 2, foxTX: W / 2, dir: 1,
+  acorns: [], popups: [], score: 0, caught: 0, missed: 0,
+  timeLeft: 60, running: true, over: false, t: 0, spawnIn: 0,
+};
+let keys = {};
+addEventListener('keydown', e => {
+  keys[e.key] = true;
+  if (e.key === 'r' || e.key === 'R') reset();
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') e.preventDefault();
+});
+addEventListener('keyup', e => { keys[e.key] = false; });
+cv.addEventListener('pointermove', e => {
+  const r = cv.getBoundingClientRect();
+  state.foxTX = Math.max(50, Math.min(W - 50, (e.clientX - r.left) / r.width * W));
+});
+
+function reset() {
+  state.acorns = []; state.popups = [];
+  state.score = 0; state.caught = 0; state.missed = 0;
+  state.timeLeft = 60; state.running = true; state.over = false;
+  state.t = 0; state.spawnIn = 0; state.foxX = W / 2; state.foxTX = W / 2;
+}
+
+function spawnAcorn() {
+  state.acorns.push({
+    x: 40 + Math.random() * (W - 80),
+    y: -20, vy: 2.2 + Math.random() * 1.8,
+    sway: Math.random() * Math.PI * 2, swaySpeed: 0.02 + Math.random() * 0.02,
+    rot: Math.random() * Math.PI,
+  });
+}
+
+function step(dt) {
+  if (!state.running) return;
+  state.t += dt;
+  state.timeLeft = Math.max(0, 60 - state.t);
+  if (state.timeLeft <= 0) {
+    state.running = false; state.over = true;
+    try {
+      const best = Number(localStorage.getItem('acorn-dash-best') || 0);
+      if (state.score > best) { localStorage.setItem('acorn-dash-best', String(state.score)); state.newBest = true; }
+      state.best = Math.max(best, state.score);
+    } catch (e) { state.best = state.score; }
+  }
+  if (keys['ArrowLeft']) state.foxTX -= 7;
+  if (keys['ArrowRight']) state.foxTX += 7;
+  state.foxTX = Math.max(50, Math.min(W - 50, state.foxTX));
+  const dx = state.foxTX - state.foxX;
+  state.foxX += dx * 0.18;
+  if (Math.abs(dx) > 2) state.dir = dx > 0 ? 1 : -1;
+  state.spawnIn -= dt;
+  if (state.spawnIn <= 0) { spawnAcorn(); state.spawnIn = 0.45 + Math.random() * 0.5; }
+  for (const a of state.acorns) {
+    a.y += a.vy; a.sway += a.swaySpeed; a.x += Math.sin(a.sway) * 0.8; a.rot += 0.01;
+    if (a.y > GROUND - 8 && a.y < GROUND + 26 && Math.abs(a.x - state.foxX) < 58) {
+      a.caught = true;
+      state.score += 10; state.caught++;
+      state.popups.push({ x: a.x, y: GROUND - 40, txt: '+10', life: 1 });
+    } else if (a.y > H) { a.missed = true; state.missed++; }
+  }
+  state.acorns = state.acorns.filter(a => !a.caught && !a.missed);
+  for (const p of state.popups) { p.y -= 0.9; p.life -= 0.02; }
+  state.popups = state.popups.filter(p => p.life > 0);
+}
+
+function drawFox(x, y, dir) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(dir, 1);
+  // tail
+  ctx.fillStyle = '#e07840';
+  ctx.beginPath(); ctx.moveTo(-28, -6); ctx.quadraticCurveTo(-58, -26, -46, 6); ctx.quadraticCurveTo(-34, 12, -24, 2); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.moveTo(-44, -2); ctx.quadraticCurveTo(-54, -14, -46, 2); ctx.closePath(); ctx.fill();
+  // body
+  ctx.fillStyle = '#e07840';
+  ctx.beginPath(); ctx.ellipse(0, 0, 42, 26, 0, 0, Math.PI * 2); ctx.fill();
+  // ears
+  ctx.beginPath(); ctx.moveTo(18, -20); ctx.lineTo(26, -44); ctx.lineTo(38, -20); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(34, -20); ctx.lineTo(44, -42); ctx.lineTo(52, -18); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.moveTo(24, -22); ctx.lineTo(28, -36); ctx.lineTo(34, -22); ctx.closePath(); ctx.fill();
+  // head
+  ctx.fillStyle = '#e07840';
+  ctx.beginPath(); ctx.arc(38, -12, 24, 0, Math.PI * 2); ctx.fill();
+  // muzzle
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.ellipse(56, -4, 14, 9, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#222';
+  ctx.beginPath(); ctx.arc(62, -6, 3.5, 0, Math.PI * 2); ctx.fill();
+  // eye
+  ctx.beginPath(); ctx.arc(44, -16, 3.5, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function drawAcorn(a) {
+  ctx.save();
+  ctx.translate(a.x, a.y);
+  ctx.rotate(a.rot * 0.2);
+  ctx.fillStyle = '#8a5a2b';
+  ctx.beginPath(); ctx.ellipse(0, 8, 11, 14, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#c98f4e';
+  ctx.beginPath(); ctx.ellipse(0, -4, 13, 8, 0, Math.PI, 0); ctx.fill();
+  ctx.fillStyle = '#5d3a17';
+  ctx.fillRect(-2, -14, 4, 8);
+  ctx.restore();
+}
+
+function draw() {
+  // sky
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#7fb2dd'); sky.addColorStop(0.75, '#cfe8d8'); sky.addColorStop(1, '#e8d9a0');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+  // sun
+  ctx.fillStyle = '#ffd94d';
+  ctx.beginPath(); ctx.arc(850, 80, 42, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,217,77,.35)';
+  ctx.beginPath(); ctx.arc(850, 80, 62, 0, Math.PI * 2); ctx.fill();
+  // clouds
+  ctx.fillStyle = 'rgba(255,255,255,.85)';
+  for (const [cx, cy, s] of [[180, 90, 1], [430, 60, 0.7], [640, 120, 0.85]]) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, 26 * s, 0, Math.PI * 2);
+    ctx.arc(cx + 28 * s, cy + 4, 20 * s, 0, Math.PI * 2);
+    ctx.arc(cx - 28 * s, cy + 6, 18 * s, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // trees
+  for (const [tx, ts] of [[70, 1.1], [905, 0.9]]) {
+    ctx.fillStyle = '#5b4632'; ctx.fillRect(tx - 8, GROUND - 90 * ts, 16, 90 * ts);
+    ctx.fillStyle = '#3f7a3a';
+    ctx.beginPath(); ctx.arc(tx, GROUND - 120 * ts, 52 * ts, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(tx - 34 * ts, GROUND - 92 * ts, 32 * ts, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(tx + 34 * ts, GROUND - 92 * ts, 32 * ts, 0, Math.PI * 2); ctx.fill();
+  }
+  // ground
+  ctx.fillStyle = '#6da34f'; ctx.fillRect(0, GROUND, W, H - GROUND);
+  ctx.fillStyle = '#5a8f42'; ctx.fillRect(0, GROUND, W, 8);
+  ctx.fillStyle = '#7fb85e';
+  for (let x = 20; x < W; x += 90) { ctx.fillRect(x, GROUND + 26, 26, 4); ctx.fillRect(x + 40, GROUND + 48, 20, 4); }
+  // acorns, fox, popups
+  for (const a of state.acorns) drawAcorn(a);
+  drawFox(state.foxX, GROUND - 14, state.dir);
+  ctx.textAlign = 'center';
+  for (const p of state.popups) {
+    ctx.globalAlpha = Math.max(0, p.life);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 26px system-ui, sans-serif';
+    ctx.fillText(p.txt, p.x, p.y);
+    ctx.globalAlpha = 1;
+  }
+  // HUD
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(20,30,20,.55)';
+  ctx.beginPath(); ctx.roundRect(14, 12, 250, 64, 12); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 24px system-ui, sans-serif';
+  ctx.fillText('SCORE  ' + state.score, 30, 40);
+  ctx.font = '16px system-ui, sans-serif';
+  ctx.fillText('caught ' + state.caught + '   missed ' + state.missed, 30, 64);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(20,30,20,.55)';
+  ctx.beginPath(); ctx.roundRect(W - 164, 12, 150, 64, 12); ctx.fill();
+  ctx.fillStyle = state.timeLeft <= 10 ? '#ff5a4d' : '#fff';
+  ctx.font = 'bold 30px system-ui, sans-serif';
+  ctx.fillText(Math.ceil(state.timeLeft) + 's', W - 30, 56);
+  if (!state.running && state.over) {
+    ctx.fillStyle = 'rgba(20,30,20,.6)'; ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
+    ctx.font = 'bold 54px system-ui, sans-serif';
+    ctx.fillText("Time's up!", W / 2, H / 2 - 30);
+    ctx.font = '28px system-ui, sans-serif';
+    ctx.fillText('Score ' + state.score + '  ·  ' + state.caught + ' acorns caught', W / 2, H / 2 + 20);
+    ctx.font = '20px system-ui, sans-serif';
+    ctx.fillText('Best score ' + (state.best || state.score) + (state.newBest ? '  ·  NEW BEST!' : ''), W / 2, H / 2 + 56);
+    ctx.fillText('Press R to play again', W / 2, H / 2 + 92);
+  }
+  if (state.t < 0.01 && !state.over) {
+    ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,255,255,.95)';
+    ctx.font = 'bold 30px system-ui, sans-serif';
+    ctx.fillText('Catch the falling acorns!', W / 2, H / 2 - 40);
+  }
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  step(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
